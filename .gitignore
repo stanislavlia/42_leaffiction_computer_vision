@@ -1,0 +1,6 @@
+*.zip
+.env
+*.csv
+*.png
+*.jpg
+data/
