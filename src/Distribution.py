@@ -17,6 +17,31 @@ import matplotlib.pyplot as plt
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 
+# Bright green reserved for the healthy class so it always stands out.
+HEALTHY_COLOR = (0.20, 0.80, 0.25)
+# Distinct, non-green colors cycled across the remaining classes.
+OTHER_COLORS = (
+    (0.20, 0.45, 0.85),   # blue
+    (0.90, 0.45, 0.15),   # orange
+    (0.75, 0.20, 0.55),   # magenta
+    (0.55, 0.35, 0.75),   # purple
+    (0.60, 0.40, 0.25),   # brown
+    (0.30, 0.70, 0.80),   # teal
+)
+
+
+def assign_colors(labels):
+    """Map labels to colors, forcing any healthy class to bright green."""
+    colors = []
+    i = 0
+    for label in labels:
+        if "healthy" in label.lower():
+            colors.append(HEALTHY_COLOR)
+        else:
+            colors.append(OTHER_COLORS[i % len(OTHER_COLORS)])
+            i += 1
+    return colors
+
 
 def count_images(directory):
     """Return {class_name: image_count} for each subdirectory.
@@ -41,7 +66,7 @@ def build_figure(plant, counts):
     """Build a figure holding the pie chart and the bar chart."""
     labels = list(counts.keys())
     values = list(counts.values())
-    colors = plt.cm.tab10.colors
+    colors = assign_colors(labels)
 
     fig, (ax_pie, ax_bar) = plt.subplots(1, 2, figsize=(14, 6))
     fig.suptitle(f"{plant} class distribution")
