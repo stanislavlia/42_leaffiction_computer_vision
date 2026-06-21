@@ -1,4 +1,5 @@
 import sys
+import shutil
 import random
 from pathlib import Path
 
@@ -9,6 +10,8 @@ import matplotlib.pyplot as plt
 
 # cv2.flip codes: >0 horizontal, 0 vertical, <0 both axes.
 FLIP_CODES = {"horizontal": 1, "vertical": 0, "both": -1}
+
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 
 
 class ParameterSampler():
@@ -189,7 +192,14 @@ def build_augmentations(image_path, augmenter=None):
     if img is None:
         raise ValueError(f"could not read image: {image_path}")
 
-    transforms = {
+    transforms = _transform_map(augmenter)
+    augmented = {label: fn(img) for label, fn in transforms.items()}
+    return img, augmented
+
+
+def _transform_map(augmenter):
+    """Return the ordered {label: bound transform method} mapping."""
+    return {
         "Flip": augmenter._flip,
         "Rotate": augmenter._rotate,
         "Blur": augmenter._blur,
@@ -197,8 +207,6 @@ def build_augmentations(image_path, augmenter=None):
         "Crop": augmenter._crop,
         "Distortion": augmenter._distortion,
     }
-    augmented = {label: fn(img) for label, fn in transforms.items()}
-    return img, augmented
 
 
 def _plot_row(original, augmented):
@@ -236,33 +244,117 @@ def save_augmentations(image_path, augmented, out_dir=None):
         click.echo(f"saved: {dest}")
 
 
+def balance_class(class_dir, dest_dir, examples_per_class, augmenter):
+    """Copy a class folder, then top it up with augmentations.
+
+    Originals are copied into dest_dir first, then augmented variants
+    are generated (cycling over originals and transform types) until the
+    folder holds examples_per_class images. Returns the final count.
+    """
+    images = sorted(
+        f for f in class_dir.iterdir()
+        if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES
+    )
+    if not images:
+        return 0
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for f in images:
+        shutil.copy2(f, dest_dir / f.name)
+
+    transforms = _transform_map(augmenter)
+    labels = list(transforms)
+    n, m = len(images), len(labels)
+    cache = {}
+
+    for k in range(max(0, examples_per_class - n)):
+        src = images[k % n]
+        label = labels[(k // n) % m]
+        rnd = k // (n * m)
+        if src not in cache:
+            cache[src] = cv2.imread(str(src))
+        variant = transforms[label](cache[src])
+        suffix = f"_{rnd}" if rnd else ""
+        dest = dest_dir / f"{src.stem}_{label}{suffix}{src.suffix}"
+        cv2.imwrite(str(dest), variant)
+
+    return max(n, examples_per_class)
+
+
+def balance_dataset(source_dir, augmented_dir, examples_per_class,
+                    augmenter=None):
+    """Balance a per-plant dataset into augmented_dir.
+
+    source_dir is expected to hold <plant>/<class> subdirectories. Each
+    class is copied and topped up to examples_per_class images under the
+    same per-plant layout in augmented_dir.
+    """
+    if augmenter is None:
+        augmenter = default_augmenter()
+
+    source_dir, augmented_dir = Path(source_dir), Path(augmented_dir)
+    class_dirs = sorted(d for d in source_dir.glob("*/*") if d.is_dir())
+    if not class_dirs:
+        raise ValueError(
+            f"no <plant>/<class> subdirectories under {source_dir}"
+        )
+
+    for class_dir in class_dirs:
+        rel = class_dir.relative_to(source_dir)
+        dest = augmented_dir / rel
+        total = balance_class(class_dir, dest, examples_per_class, augmenter)
+        click.echo(f"{rel}: {total} images")
+
+
 @click.command()
 @click.argument(
-    "image",
-    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    "source",
+    type=click.Path(exists=True, path_type=Path),
 )
 @click.option(
     "--save", is_flag=True, default=False,
-    help="save each augmentation to disk (off by default).",
+    help="single-image mode: save each augmentation (off by default).",
 )
 @click.option(
     "--out", "out_dir", default=None,
     type=click.Path(file_okay=False, path_type=Path), metavar="OUTDIR",
-    help="directory to save into (default: the image's own directory).",
+    help="single-image mode: directory to save into "
+         "(default: the image's own directory).",
 )
 @click.option(
     "--no-show", is_flag=True,
-    help="do not open the augmentation window.",
+    help="single-image mode: do not open the augmentation window.",
 )
-def main(image, save, out_dir, no_show):
-    """Show (and optionally save) the 6 augmentations of an image."""
+@click.option(
+    "--augmented-dir", "augmented_dir", default=None,
+    type=click.Path(file_okay=False, path_type=Path), metavar="DIR",
+    help="directory mode: output dir for the balanced augmented dataset.",
+)
+@click.option(
+    "--examples-per-class", "examples_per_class", default=None, type=int,
+    help="directory mode: target number of images per class.",
+)
+def main(source, save, out_dir, no_show, augmented_dir, examples_per_class):
+    """Augment a single image, or balance a whole dataset directory."""
+    if source.is_dir():
+        if augmented_dir is None or examples_per_class is None:
+            raise click.ClickException(
+                "directory mode requires --augmented-dir and "
+                "--examples-per-class"
+            )
+        try:
+            balance_dataset(source, augmented_dir, examples_per_class)
+        except ValueError as err:
+            raise click.ClickException(str(err))
+        return
+
     try:
-        original, augmented = build_augmentations(image)
+        original, augmented = build_augmentations(source)
     except ValueError as err:
         raise click.ClickException(str(err))
 
     if save:
-        save_augmentations(image, augmented, out_dir)
+        save_augmentations(source, augmented, out_dir)
 
     if not no_show:
         _plot_row(original, augmented)
