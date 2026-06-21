@@ -22,11 +22,12 @@ class ParameterSampler():
                  u_min=0.0,
                  u_max=1.0,
                  distribution="uniform"):
-        
-        SUPPORTED_DISTRIBUTIONS = ["deterministic", "uniform", "normal"]
-        if distribution  not in SUPPORTED_DISTRIBUTIONS:
-            raise ValueError(f"Supported distributions: {SUPPORTED_DISTRIBUTIONS}")
 
+        SUPPORTED_DISTRIBUTIONS = ["deterministic", "uniform", "normal"]
+        if distribution not in SUPPORTED_DISTRIBUTIONS:
+            raise ValueError(
+                f"Supported distributions: {SUPPORTED_DISTRIBUTIONS}"
+            )
 
         self.param_name = param_name
         self.mean = mean
@@ -36,7 +37,6 @@ class ParameterSampler():
         self.u_max = u_max
 
         self.distribution = distribution
-    
 
     def to_deterministic(self) -> float:
         return self.mean
@@ -44,21 +44,20 @@ class ParameterSampler():
     def sample(self) -> float:
         if self.distribution == "deterministic":
             return self.to_deterministic()
-        
+
         if self.distribution == "normal":
             return self.std * np.random.randn() + self.mean
-        
+
         return np.random.uniform(low=self.u_min, high=self.u_max)
 
     def __str__(self):
         pass
 
 
-
 class LeafImageAugmenter():
     def __init__(self,
-                 rotate_sampler : ParameterSampler,
-                 distortion_sampler : ParameterSampler,
+                 rotate_sampler: ParameterSampler,
+                 distortion_sampler: ParameterSampler,
                  crop_sampler: ParameterSampler,
                  contrast_sampler: ParameterSampler,
                  blur_sampler: ParameterSampler,
@@ -88,21 +87,18 @@ class LeafImageAugmenter():
 
         self.flip_horizontal = flip_horizontal
         self.flip_vertical = flip_vertical
-        
-    
+
     # ===========Implementation of transformations=============
     def _flip(self, img):
         """Mirror the image along axis ('horizontal', 'vertical', 'both')."""
-        
         if self.flip_horizontal and self.flip_vertical:
-            flip_by_axis_choice = random.choice(["horizontal", "vertical", "both"])
-            return cv2.flip(img, FLIP_CODES[flip_by_axis_choice])
-        
+            axis = random.choice(["horizontal", "vertical", "both"])
+            return cv2.flip(img, FLIP_CODES[axis])
+
         if self.flip_horizontal:
             return cv2.flip(img, FLIP_CODES["horizontal"])
-        
-        return cv2.flip(img, FLIP_CODES["vertical"])
 
+        return cv2.flip(img, FLIP_CODES["vertical"])
 
     def _rotate(self, img):
         degree = self.rotate_sampler.sample()
@@ -112,7 +108,6 @@ class LeafImageAugmenter():
         return cv2.warpAffine(
             img, matrix, (w, h), borderMode=cv2.BORDER_REFLECT_101
         )
-
 
     def _crop(self, img):
         """Crop a sampled fraction at a random spot, resize back."""
@@ -125,7 +120,6 @@ class LeafImageAugmenter():
 
         cropped = img[y0:y0 + crop_h, x0:x0 + crop_w]
         return cv2.resize(cropped, (w, h), interpolation=cv2.INTER_LINEAR)
-
 
     def _distortion(self, img):
         """Warp the image by jittering its four corners (perspective)."""
@@ -144,7 +138,6 @@ class LeafImageAugmenter():
             img, matrix, (w, h), borderMode=cv2.BORDER_REFLECT_101
         )
 
-
     def _contrast(self, img):
         """Scale pixel deviations from the image mean by a sampled factor."""
         factor = self.contrast_sampler.sample()
@@ -152,7 +145,6 @@ class LeafImageAugmenter():
         center = img.mean()
         out = (img.astype(np.float32) - center) * factor + center
         return np.clip(out, 0, 255).astype(np.uint8)
-
 
     def _blur(self, img):
         """Apply a Gaussian blur with a sampled (odd) kernel size."""
